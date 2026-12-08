@@ -1,8 +1,35 @@
+import { initJsPsych } from "jspsych";
+import jsPsychHtmlKeyboardResponse from "@jspsych/plugin-html-keyboard-response";
+import jsPsychFullscreen from "@jspsych/plugin-fullscreen";
+import jsPsychExtensionSaccade from "@saccadejs/extension";
+import jsPsychSaccadePreview from "@saccadejs/plugin-preview";
+import jsPsychSaccadeTimeSync from "@saccadejs/plugin-time-sync";
+import jsPsychSaccadeCalibrate from "@saccadejs/plugin-calibrate";
+import jsPsychSaccadeValidate from "@saccadejs/plugin-validate";
+import { doc, runTransaction } from "firebase/firestore";
+import { db, saveToFirebase } from "./firebase.js";
+
+import "jspsych/css/jspsych.css";
+import "./styles.css";
+
+// Self-hosted saccade.js runtime files (copied into dist/ by vite.config.js).
+// Absolute URLs, because some are loaded via import() from inside the bundle,
+// which would otherwise resolve relative to the bundle rather than the page.
+function saccadeAssets() {
+  const url = (p) => new URL(`saccade/${p}`, document.baseURI).href;
+  return {
+    modelUrl: url("eye_embedding.onnx"),
+    ortWasmUrl: url("ort/"),
+    mediapipeWasmUrl: url("mediapipe"),
+    faceLandmarkerUrl: url("face_landmarker.task"),
+  };
+}
+
 const jsPsych = initJsPsych({
-  extensions: [{ type: jsPsychExtensionSaccade, params: { smoothing_frames: 8 } }],
+  extensions: [{ type: jsPsychExtensionSaccade, params: { smoothing_frames: 8, assets: saccadeAssets() } }],
   on_data_update: function(data) {
-    if (data.image && window.saveToFirebase) {
-      window.saveToFirebase({
+    if (data.image) {
+      saveToFirebase({
         image: data.image,
         category: data.category,
         condition: data.condition,
@@ -111,11 +138,11 @@ const MAX_BLOCKS = 1;
 
 // Read condition counts from Firebase, assign to least-filled condition, increment atomically
 async function assignConditionBalanced() {
-  const countsRef = db.collection('meta').doc('condition_counts');
-  return db.runTransaction(async (transaction) => {
-    const doc = await transaction.get(countsRef);
-    const counts = doc.exists
-      ? doc.data()
+  const countsRef = doc(db, 'meta', 'condition_counts');
+  return runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(countsRef);
+    const counts = snapshot.exists()
+      ? snapshot.data()
       : { between: 0, within_fox: 0, within_lemur: 0 };
     const minCount = Math.min(...Object.values(counts));
     const tied = Object.keys(counts).filter(k => counts[k] === minCount);
