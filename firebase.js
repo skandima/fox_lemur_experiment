@@ -1,8 +1,14 @@
 import { initializeApp } from "firebase/app";
 import { getFirestore, collection, addDoc } from "firebase/firestore";
 
+if (!import.meta.env.VITE_FIREBASE_API_KEY) {
+  throw new Error(
+    "Missing VITE_FIREBASE_API_KEY. Copy .env.example to .env.local and fill it in."
+  );
+}
+
 const app = initializeApp({
-  apiKey: "AIzaSyD1fODGn_eBAe3M6Mlvygq3bNoL92GWbDQ",
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
   authDomain: "fox-lemur-experiment.firebaseapp.com",
   projectId: "fox-lemur-experiment",
   storageBucket: "fox-lemur-experiment.firebasestorage.app",
