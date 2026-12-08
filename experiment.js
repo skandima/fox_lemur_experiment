@@ -25,8 +25,21 @@ function saccadeAssets() {
   };
 }
 
+// Gaze smoothing happens in two places, tuned separately:
+// - smoothingFrames: saccade.js averages this many camera frames into each
+//   prediction. Affects the saved gaze data too. Higher = steadier but laggier
+//   (each extra frame adds ~20 ms of lag at 25 fps)
+// - easeMs: the sharp window glides toward each new prediction on every
+//   screen refresh, so it moves fluidly between the ~25 Hz predictions and
+//   absorbs jitter. This is display only and never touches saved data. It's the time
+//   constant of the glide: higher = smoother but laggier, 0 = jump instantly
+const gazeSettings = {
+  smoothingFrames: 2,
+  easeMs: 20,
+};
+
 const jsPsych = initJsPsych({
-  extensions: [{ type: jsPsychExtensionSaccade, params: { smoothing_frames: 8, assets: saccadeAssets() } }],
+  extensions: [{ type: jsPsychExtensionSaccade, params: { smoothing_frames: gazeSettings.smoothingFrames, assets: saccadeAssets() } }],
   on_data_update: function(data) {
     if (data.image) {
       saveToFirebase({
@@ -45,6 +58,41 @@ const jsPsych = initJsPsych({
     }
   }
 });
+
+function followGaze(container) {
+  let target = null; // latest prediction, viewport px
+  let pos = null;    // where the window is drawn, viewport px
+  let last = null;   // previous animation frame time
+  let raf = null;
+
+  const stopUpdates = jsPsych.extensions.saccade.onGazeUpdate((g) => {
+    target = { x: g.x, y: g.y };
+  });
+
+  const draw = (now) => {
+    raf = requestAnimationFrame(draw);
+    if (!target) return;
+    if (!pos || gazeSettings.easeMs <= 0) {
+      pos = { ...target };
+    } else {
+      // Fraction of the remaining distance to cover this frame. Time-based so
+      // the glide feels the same on 60 Hz and 120 Hz displays.
+      const k = 1 - Math.exp(-(now - last) / gazeSettings.easeMs);
+      pos.x += (target.x - pos.x) * k;
+      pos.y += (target.y - pos.y) * k;
+    }
+    last = now;
+    const rect = container.getBoundingClientRect();
+    container.style.setProperty('--gx', ((pos.x - rect.left) / rect.width * 100).toFixed(1) + '%');
+    container.style.setProperty('--gy', ((pos.y - rect.top) / rect.height * 100).toFixed(1) + '%');
+  };
+  raf = requestAnimationFrame(draw);
+
+  return () => {
+    stopUpdates();
+    cancelAnimationFrame(raf);
+  };
+}
 
 // Condition images
 const CONDITIONS = {
@@ -180,13 +228,7 @@ async function runExperiment() {
         extensions: [{ type: jsPsychExtensionSaccade, params: { targets: ['#stimulus-container'] } }],
         data: { correct_key: correctKey, category, image: img, condition: assignedCondition.label, block: blockNum, swap_keys: swapKeys },
         on_load: function() {
-          stopGaze = jsPsych.extensions.saccade.onGazeUpdate((g) => {
-            const container = document.getElementById('stimulus-container');
-            if (!container) return;
-            const rect = container.getBoundingClientRect();
-            container.style.setProperty('--gx', ((g.x - rect.left) / rect.width * 100).toFixed(1) + '%');
-            container.style.setProperty('--gy', ((g.y - rect.top) / rect.height * 100).toFixed(1) + '%');
-          });
+          stopGaze = followGaze(document.getElementById('stimulus-container'));
         },
         on_finish: function(data) {
           if (stopGaze) stopGaze();
@@ -288,3 +330,9 @@ async function runExperiment() {
 }
 
 runExperiment();
+
+// Dev-only tuning panel. import.meta.env.DEV is false in `npm run build`, so
+// this import and the panel are left out of the production bundle entirely.
+if (import.meta.env.DEV) {
+  import("./dev/gaze-panel.js").then(({ mountGazePanel }) => mountGazePanel(jsPsych, gazeSettings));
+}
