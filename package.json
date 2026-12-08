@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:smoke": "node tests/smoke.mjs"
   },
   "dependencies": {
     "@jspsych/plugin-fullscreen": "^2.0.0",
@@ -20,6 +21,7 @@
     "jspsych": "^8.3.0"
   },
   "devDependencies": {
+    "playwright": "^1.65.2",
     "vite": "^8.4.1",
     "vite-plugin-static-copy": "^4.1.1"
   }
