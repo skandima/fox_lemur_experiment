@@ -4,3 +4,6 @@ dist/
 dist-smoke/
 .env.local
 .env.*.local
+.venv/
+secrets/
+data/
